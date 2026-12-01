@@ -1,0 +1,214 @@
+const db = require('../models');
+const bcrypt = require('bcrypt');
+const { Op } = require('sequelize');
+const jwt = require('jsonwebtoken');
+const cookie = require('cookie-parser');
+
+module.exports = {
+
+    async register(req, res, next) {
+        try {
+            const { username, name, lastname, email, password, phone } = req.body;
+
+            if (!username || !name || !lastname || !email || !password || !phone) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Tüm alanları doldurunuz"
+                })
+            }
+
+            const hashedPassword = await bcrypt.hash(password, 10)
+
+            const isExists = await db.User.findOne({
+                where: {
+                    [Op.or]: [
+                        { username: username },
+                        { email: email },
+                        { phone: phone }
+                    ]
+                }
+            })
+
+            if (isExists) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Böyle bir kullanıcı mevcut."
+                })
+            }
+
+            if (phone.length !== 11) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Geçersiz telefon numarası."
+                })
+            }
+
+            if (!email.includes('@')) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Geçersiz email adresi."
+                })
+            }
+
+            const user = {
+                username: username,
+                name: name,
+                lastname: lastname,
+                email: email,
+                password: hashedPassword,
+                phone: phone
+            }
+
+            await db.User.create(user);
+
+            return res.status(200).json({
+                success: true,
+                message: "Hesap Oluşturuldu."
+            })
+
+        } catch (error) {
+            next(error);
+            console.error(`register error==> ${error}`);
+        }
+    },
+    async login(req, res, next) {
+        try {
+            const { email, password, confirm } = req.body;
+
+            if (!email || !password) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Email ve şifre gereklidir."
+                })
+            }
+
+            if (password !== confirm) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Girdiğiniz şifreler uyuşmuyor"
+                })
+            }
+
+            const user = await db.User.findOne({ where: { email: email } });
+
+            if (!user) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Kullanıcı bulunamadı."
+                })
+            }
+
+            const isPasswordValid = await bcrypt.compare(password, user.password);
+
+            if (!isPasswordValid) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Geçersiz şifre."
+                })
+            }
+
+            const shortTimeToken = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+
+            const longTimeToken = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: "7d" });
+
+            await db.RefreshToken.create({
+                token: longTimeToken
+            })
+
+            res.cookie('refreshToken', longTimeToken, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'strict',
+                maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+            })
+
+            return res.status(200).json({
+                success: true,
+                message: "Giriş başarılı.",
+                token: shortTimeToken
+            })
+
+        } catch (error) {
+            next(error);
+            console.error(`login error==> ${error}`);
+        }
+    },
+    async getUsers(req, res, next) {
+        try {
+            const users = await db.User.findAll();
+
+            if (!users) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Kullanıcı bulunmuyor"
+                })
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: users
+            })
+
+        } catch (error) {
+            console.error(`getUsers error ==> ${error}`);
+            next(error);
+        }
+    },
+    async getUserById(req, res, next) {
+        try {
+            const id = req.params.id;
+
+            const user = await db.User.findByPk(id);
+
+            if (!user) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Kullanıcı mevcut değil"
+                })
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: user
+            })
+
+        } catch (error) {
+            console.error(`getUserById error ==> ${error}`);
+            next(error);
+        }
+    },
+    async getUserByRole(req, res, next) {
+        try {
+            const { role } = req.body;
+
+            if (!role) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Aranacak Rol Türünü Girmediniz"
+                })
+            }
+
+            const users = await db.User.findAll({
+                where: {
+                    role: role
+                }
+            })
+
+            if (!users) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Bu Rolde Kullanıcı Mevcut Değil"
+                })
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: users
+            })
+
+        } catch (error) {
+            console.error(`getUserByRole error ==> ${error}`);
+            next(error);
+        }
+    }
+}
