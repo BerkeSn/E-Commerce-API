@@ -19,6 +19,10 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: 'userId',
                 as: 'comments'
             });
+            User.hasMany(models.Order, {
+                foreignKey: 'userId',
+                as: 'orders'
+            });
         }
     }
 

@@ -15,6 +15,14 @@ module.exports = {
                 })
             }
 
+            const product = await db.Product.findByPk(productId);
+            if (!product) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Ürün bulunamadı"
+                });
+            }
+
             if (!title || !content || !rating) {
                 return res.status(400).json({
                     success: false,
@@ -328,11 +336,11 @@ module.exports = {
                 });
             }
 
-            const comment = await db.Comment.findOne({
+            const comment = await db.Comment.findAll({
                 where: { userId, productId }
             });
 
-            if (!comment) {
+            if (!comment || comment.length === 0) {
                 return res.status(404).json({
                     success: false,
                     message: "Yorum bulunamadı"

@@ -15,7 +15,8 @@ const productTypeRouter = require('./router/productTypeRouter');
 const categoryRouter = require('./router/categoryRouter');
 const wishListRouter = require('./router/wishListRouter');
 const addressRouter = require('./router/addressRouter');
-
+const commentRouter = require('./router/commentRouter');
+const basketRouter = require('./router/basketRouter');
 
 
 // Middleware Tanımlamaları
@@ -37,6 +38,9 @@ app.use('/api/productType', productTypeRouter);
 app.use('/api/category', categoryRouter);
 app.use('/api/wishList', wishListRouter);
 app.use('/api/address', addressRouter);
+app.use('/api/comment', commentRouter);
+app.use('/api/basket', basketRouter);
+
 
 
 app.use(middleware.pageNotFound);

@@ -4,6 +4,7 @@ module.exports = (sequelize, DataTypes) => {
     class Address extends Model {
         static associate(models) {
             Address.belongsTo(models.User, { foreignKey: 'userId', as: 'user' });
+            Address.hasMany(models.Order, { foreignKey: 'addressId' });
         }
     }
 

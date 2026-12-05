@@ -8,7 +8,7 @@ module.exports = {
                     {
                         model: db.Product,
                         as: 'product',
-                        attributes: ['id', 'name', 'price', 'stock', 'imagre_url']
+                        attributes: ['id', 'name', 'price', 'stock', 'image_url']
                     },
                     {
                         model: db.User,
@@ -38,7 +38,7 @@ module.exports = {
                     {
                         model: db.Product,
                         as: 'product',
-                        attributes: ['id', 'name', 'price', 'stock', 'imagre_url']
+                        attributes: ['id', 'name', 'price', 'stock', 'image_url']
                     }
                 ],
                 attributes: { exclude: ['createdAt', 'updatedAt', 'deletedAt'] }
@@ -78,7 +78,7 @@ module.exports = {
                     {
                         model: db.Product,
                         as: 'product',
-                        attributes: ['id', 'name', 'price', 'stock', 'imagre_url']
+                        attributes: ['id', 'name', 'price', 'stock', 'image_url']
                     }
                 ],
                 attributes: { exclude: ['createdAt', 'updatedAt', 'deletedAt'] }

@@ -21,7 +21,7 @@ router.get(
 router.post(
     '/createProduct',
     tokenMiddleware,
-    roleMiddleware.verifyAdmin,
+    roleMiddleware.verifySeller,
     controller.createProduct
 );
 router.put(

@@ -19,6 +19,10 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: 'productId',
                 as: 'comments'
             });
+            Product.hasMany(models.OrderItem, {
+                foreignKey: 'productId',
+                as: 'productOrderItems'
+            });
         }
     }
 
@@ -40,7 +44,7 @@ module.exports = (sequelize, DataTypes) => {
                 type: DataTypes.INTEGER,
                 allowNull: false
             },
-            imagre_url: {
+            image_url: {
                 type: DataTypes.STRING,
                 allowNull: true
             },
