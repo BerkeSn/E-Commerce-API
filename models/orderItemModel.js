@@ -15,6 +15,10 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: 'sellerId',
                 as: 'seller'
             });
+            OrderItem.hasMany(models.Return, {
+                foreignKey: 'orderItemId',
+                as: 'returns'
+            });
         }
     }
     OrderItem.init({

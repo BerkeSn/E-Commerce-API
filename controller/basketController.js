@@ -46,19 +46,50 @@ module.exports = {
             const userId = req.user.id;
             const { productId, quantity } = req.body;
 
+            if (!productId || !quantity || quantity <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Ürün ID ve geçerli bir miktar gereklidir"
+                });
+            }
+
+            // 1. Ürünü ve güncel stoğunu kontrol et
+            const product = await db.Product.findByPk(productId);
+            if (!product) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Ürün bulunamadı"
+                });
+            }
+
             let basket = await db.Basket.findOne({ where: { userId } });
             if (!basket) {
                 basket = await db.Basket.create({ userId });
             }
 
+            // 2. Ürün daha önce sepete eklenmiş mi bakıyoruz
             const existingBasketItem = await db.BasketItem.findOne({
                 where: { basketId: basket.id, productId }
             });
+
+            // Sepette zaten varsa mevcut miktar ile eklenmek istenen miktarı topluyoruz
+            const currentQuantityInBasket = existingBasketItem ? existingBasketItem.quantity : 0;
+            const requestedTotalQuantity = currentQuantityInBasket + quantity;
+
+            // 3. Stok kontrolü
+            if (product.stock < requestedTotalQuantity) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Yetersiz stok. Sepetinizde bu üründen ${currentQuantityInBasket} adet var. Eklemek istediğinizle birlikte toplam ${requestedTotalQuantity} adet oluyor ancak stokta sadece ${product.stock} adet var.`
+                });
+            }
+
             if (existingBasketItem) {
-                existingBasketItem.quantity += quantity;
+                existingBasketItem.quantity = requestedTotalQuantity;
                 await existingBasketItem.save();
                 return res.status(200).json({
                     success: true,
+                    message: "Sepetteki ürün miktarı güncellendi",
                     data: existingBasketItem
                 });
             }
@@ -69,8 +100,9 @@ module.exports = {
                 quantity
             });
 
-            res.status(201).json({
+            return res.status(201).json({
                 success: true,
+                message: "Ürün sepete eklendi",
                 data: basketItem
             });
 

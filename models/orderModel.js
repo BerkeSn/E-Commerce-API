@@ -19,6 +19,14 @@ module.exports = (sequelize, DataTypes) => {
                 foreignKey: 'statusId',
                 as: 'orderStatus'
             });
+            Order.hasMany(models.Payment, {
+                foreignKey: 'orderId',
+                as: 'payments'
+            });
+            Order.hasMany(models.Return, {
+                foreignKey: 'orderId',
+                as: 'returns'
+            });
         }
     }
     Order.init({

@@ -1,4 +1,5 @@
 const db = require('../models');
+const orderService = require('../service/orderService');
 
 module.exports = {
     // Order Status Oluşturma
@@ -151,124 +152,29 @@ module.exports = {
 
     // Order oluşturma
     async createOrder(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
-            const { addressId, statusId } = req.body;
             const userId = req.user.id;
+            const { addressId } = req.body;
 
-            if (!addressId || !statusId) {
-                await t.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "Tüm alanlar zorunludur"
-                });
-            }
+            const order = await orderService.createOrder(userId, addressId);
 
-            const address = await db.Address.findOne({
-                where: {
-                    id: addressId,
-                    userId: userId
-                },
-                transaction: t
-            });
-
-            if (!address) {
-                await t.rollback();
-                return res.status(404).json({
-                    success: false,
-                    message: "Adres bulunamadı"
-                });
-            }
-
-            const basket = await db.Basket.findOne({
-                where: { userId },
-                include: [{
-                    model: db.BasketItem,
-                    as: 'items',
-                    include: [{
-                        model: db.Product,
-                        as: 'product'
-                    }]
-                }],
-                transaction: t
-            })
-
-            if (!basket || !basket.items || basket.items.length === 0) {
-                await t.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "Sepetinizde ürün bulunmamaktadır"
-                });
-            }
-
-            let calculatedTotalAmount = 0;
-            for (const item of basket.items) {
-                const product = item.product;
-
-                // Stok kontrolü (Opsiyonel ama e-ticaret için şart)
-                if (product.stock < item.quantity) {
-                    await t.rollback();
-                    return res.status(400).json({
-                        success: false,
-                        message: `"${product.name}" ürünü için yeterli stok yok. Kalan stok: ${product.stock}`
-                    });
-                }
-
-                calculatedTotalAmount += Number(product.price) * item.quantity;
-            }
-
-            const shippingAddressTitle = address.title;
-            const shippingAddressText = address.address_text;
-            const shippingCity = address.city;
-            const shippingDistrict = address.district;
-            const shippingPostalCode = address.postalCode;
-            const shippingCountry = address.country;
-
-
-            const order = await db.Order.create({
-                userId,
-                addressId,
-                statusId,
-                totalAmount: calculatedTotalAmount,
-                shippingAddressTitle,
-                shippingAddressText,
-                shippingCity,
-                shippingDistrict,
-                shippingPostalCode,
-                shippingCountry
-            }, { transaction: t });
-
-            for (const item of basket.items) {
-                const product = item.product;
-
-                // OrderItem kaydı at (Multi-vendor için sellerId de eklemiştik)
-                await db.OrderItem.create({
-                    orderId: order.id,
-                    productId: product.id,
-                    sellerId: product.userId, // Ürünün sahibi olan satıcı ID'si
-                    quantity: item.quantity,
-                    unitPrice: product.price
-                }, { transaction: t });
-
-                // Ürün stok miktarını düş
-                product.stock -= item.quantity;
-                await product.save({ transaction: t });
-            }
-
-            await db.BasketItem.destroy({
-                where: { basketId: basket.id },
-                transaction: t
-            });
-
-            await t.commit();
             return res.status(201).json({
                 success: true,
+                message: "Sipariş başarıyla oluşturuldu",
                 data: order
             });
+
         } catch (error) {
-            await t.rollback();
-            console.error(`createOrder error:`, error)
-            next(error)
+            console.error(`createOrder Controller Error ===>`, error);
+
+            if (error.statusCode) {
+                return res.status(error.statusCode).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
+            next(error);
         }
     },
 
@@ -281,9 +187,21 @@ module.exports = {
             const order = await db.Order.findOne({
                 where: { id, userId },
                 include: [
-                    { model: db.OrderItem, include: [db.Product] },
-                    { model: db.User },
-                    { model: db.OrderStatus }
+                    {
+                        model: db.OrderItem,
+                        as: 'orderItems',
+                        include: [
+                            { model: db.Product, as: 'productDetails' }
+                        ]
+                    },
+                    {
+                        model: db.User,
+                        as: 'user'
+                    },
+                    {
+                        model: db.OrderStatus,
+                        as: 'orderStatus'
+                    }
                 ]
             });
 
@@ -305,63 +223,11 @@ module.exports = {
 
     // Customer order iptali 
     async cancelOrder(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
             const { id } = req.params;
             const userId = req.user.id;
 
-            // Siparişi, kalemleriyle (orderItems) birlikte transaction içinde çekiyoruz
-            const order = await db.Order.findOne({
-                where: { id, userId },
-                include: [
-                    {
-                        model: db.OrderItem,
-                        as: 'orderItems'
-                    }
-                ],
-                transaction: t
-            });
-
-            if (!order) {
-                await t.rollback();
-                return res.status(404).json({
-                    success: false,
-                    message: 'Sipariş bulunamadı veya bu siparişe yetkiniz yok'
-                });
-            }
-
-            // İsteğe bağlı ama profesyonel kural: Eğer sipariş zaten kargoya verildiyse iptal edilemez!
-            // (Bunu statü kontrolüyle yapabilirsin, şimdilik temel iptal mantığına odaklanıyoruz)
-
-            const cancelledStatus = await db.OrderStatus.findOne({
-                where: { name: 'Cancelled' },
-                transaction: t
-            });
-
-            if (!cancelledStatus) {
-                await t.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: 'Cancelled statüsü sistemde tanımlı değil'
-                });
-            }
-
-            // 1. Sipariş statüsünü "Cancelled" olarak güncelle (statusId kullanılmalı!)
-            order.statusId = cancelledStatus.id;
-            await order.save({ transaction: t });
-
-            // 2. KRİTİK ADIM: İptal edilen sipòrişteki ürünleri tekrar depoya (stoğa) geri ekle!
-            if (order.orderItems && order.orderItems.length > 0) {
-                for (const item of order.orderItems) {
-                    const product = await db.Product.findByPk(item.productId, { transaction: t });
-                    if (product) {
-                        product.stock += item.quantity; // Satın alınan adedi stoğa geri veriyoruz
-                        await product.save({ transaction: t });
-                    }
-                }
-            }
-
-            await t.commit();
+            const order = await orderService.cancelOrder(userId, id);
 
             return res.status(200).json({
                 success: true,
@@ -370,8 +236,15 @@ module.exports = {
             });
 
         } catch (error) {
-            await t.rollback();
-            console.error(`cancelOrder error:`, error);
+            console.error(`cancelOrder Controller Error ===>`, error);
+
+            if (error.statusCode) {
+                return res.status(error.statusCode).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
             next(error);
         }
     },
@@ -571,47 +444,11 @@ module.exports = {
 
     // Satıcının order'ı iptal etmesi
     async cancelSale(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
             const orderItemId = req.params.id;
             const sellerId = req.user.id;
 
-            const orderItem = await db.OrderItem.findOne({
-                where: { id: orderItemId, sellerId },
-                include: [
-                    { model: db.Product, as: 'productDetails' },
-                    { model: db.Order, as: 'parentOrder' }
-                ],
-                transaction: t
-            });
-
-            if (!orderItem) {
-                await t.rollback();
-                return res.status(404).json({
-                    success: false,
-                    message: 'Satış kalemi bulunamadı veya bu satışa yetkiniz yok'
-                });
-            }
-
-            // 2. Ürünün stoğunu tekrar depoya geri yükle
-            const product = orderItem.productDetails;
-            if (product) {
-                product.stock += orderItem.quantity;
-                await product.save({ transaction: t });
-            }
-
-            // 3. Ana siparişin toplam tutarından (totalAmount) bu kalemin tutarını düş
-            const order = orderItem.parentOrder;
-            const itemTotal = Number(orderItem.unitPrice) * orderItem.quantity;
-
-            order.totalAmount = Number(order.totalAmount) - itemTotal;
-            if (order.totalAmount < 0) order.totalAmount = 0;
-            await order.save({ transaction: t });
-
-            // 4. Satış kalemini sistemden kaldır (veya isCancelled yapabilirsin)
-            await orderItem.destroy({ transaction: t });
-
-            await t.commit();
+            await orderService.cancelSale(sellerId, orderItemId);
 
             return res.status(200).json({
                 success: true,
@@ -619,8 +456,15 @@ module.exports = {
             });
 
         } catch (error) {
-            await t.rollback();
-            console.error(`cancelSale error:`, error);
+            console.error(`cancelSale Controller Error ===>`, error);
+
+            if (error.statusCode) {
+                return res.status(error.statusCode).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
             next(error);
         }
     },
@@ -628,7 +472,7 @@ module.exports = {
     // Satıcının siparişlerini ürün bazında listeleme
     async getSalesByProduct(req, res, next) {
         try {
-            const sellerId = req.user.id; // Giriş yapan satıcının ID'si
+            const sellerId = req.user.id;
 
             // OrderItem tablosundan bu satıcıya ait ürünleri productId'ye göre gruplayıp özet çıkarıyoruz
             const salesByProduct = await db.OrderItem.findAll({

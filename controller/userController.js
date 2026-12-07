@@ -8,9 +8,19 @@ module.exports = {
 
     async register(req, res, next) {
         try {
-            const { username, name, lastname, email, password, phone } = req.body;
+            const { username, name, lastname, email, password, phone, role } = req.body;
 
-            if (!username || !name || !lastname || !email || !password || !phone) {
+            const normalizedRole = role.toLowerCase();
+            const allowedRoles = ['customer', 'seller'];
+
+            if (!allowedRoles.includes(normalizedRole)) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Geçersiz rol."
+                })
+            }
+
+            if (!username || !name || !lastname || !email || !password || !phone || !normalizedRole) {
                 return res.status(400).json({
                     success: false,
                     message: "Tüm alanları doldurunuz"
@@ -56,7 +66,8 @@ module.exports = {
                 lastname: lastname,
                 email: email,
                 password: hashedPassword,
-                phone: phone
+                phone: phone,
+                role: normalizedRole
             }
 
             await db.User.create(user);

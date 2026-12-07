@@ -1,4 +1,5 @@
 const db = require('../models');
+const addressService = require('../service/addressService');
 
 module.exports = {
     // Tüm adresleri getir
@@ -50,161 +51,85 @@ module.exports = {
     },
     // Kullanıcıya yeni adres ekle
     async addAddress(req, res, next) {
-        // Veritabanı tutarlılığı için Transaction başlatıyoruz
-        const t = await db.sequelize.transaction();
         try {
             const userId = req.user.id;
-            const { title, address_text, city, country, district, postal_code, is_default } = req.body;
 
-            if (!title || !address_text || !city || !country || !district || !postal_code) {
-                await t.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "Tüm alanlar doldurulmalıdır"
-                });
-            }
-
-            // 1. Kullanıcının daha önce kayıtlı adresi var mı sayalım
-            const addressCount = await db.Address.count({
-                where: { userId },
-                transaction: t
-            });
-
-            // 2. Eğer ilk adresiyse direkt true yapalım, değilse kullanıcının gönderdiği değere bakalım
-            const finalIsDefault = addressCount === 0 ? true : (is_default || false);
-
-            // 3. Eğer yeni eklenecek adres varsayılan (true) olacaksa, 
-            // kullanıcının eskiden true olan diğer tüm adreslerini false yapalım
-            if (finalIsDefault) {
-                await db.Address.update(
-                    { is_default: false },
-                    {
-                        where: { userId, is_default: true },
-                        transaction: t
-                    }
-                );
-            }
-
-            // 4. Yeni adresi veritabanına basalım
-            await db.Address.create({
-                userId,
-                title,
-                address_text,
-                city,
-                country,
-                district,
-                postal_code,
-                is_default: finalIsDefault
-            }, { transaction: t });
-
-            // Her şey yolunda gittiyse transaction'ı onaylıyoruz
-            await t.commit();
+            // Servisi çağırıp verileri gönderiyoruz
+            const newAddress = await addressService.addAddress(userId, req.body);
 
             return res.status(201).json({
                 success: true,
                 message: "Adres başarıyla eklendi",
+                data: newAddress
             });
 
         } catch (error) {
-            // Hata durumunda yapılan değişiklikleri geri alıyoruz (Rollback)
-            await t.rollback();
-            console.error(`addAddress Error ===> ${error}`);
+            console.error(`addAddress Controller Error ===> ${error}`);
+
+            // Eğer service içinden zorunlu alan hatası fırlattıysak 400 dönelim
+            if (error.message === "Tüm alanlar doldurulmalıdır") {
+                return res.status(400).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
             next(error);
         }
     },
     // Kullanıcının adresini güncelle
     async updateAddress(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
             const userId = req.user.id;
             const addressId = req.params.id;
-            const { title, address_text, city, country, district, postal_code, is_default } = req.body;
 
-            const address = await db.Address.findOne({
-                where: { id: addressId, userId },
-                transaction: t
+            // Bütün ağır işi ve transaction'ı servise devrediyoruz
+            const updatedAddress = await addressService.updateAddress(userId, addressId, req.body);
+
+            return res.status(200).json({
+                success: true,
+                message: "Adres başarıyla güncellendi",
+                data: updatedAddress
             });
 
-            if (!address) {
-                await t.rollback();
+        } catch (error) {
+            console.error(`updateAddress Controller Error ===> ${error}`);
+
+            // Servisten "Adres bulunamadı" hatası fırlatıldıysa 404 dönelim
+            if (error.message === "Adres bulunamadı") {
                 return res.status(404).json({
                     success: false,
-                    message: "Adres bulunamadı"
+                    message: error.message
                 });
             }
 
-            if (is_default) {
-                await db.Address.update(
-                    { is_default: false },
-                    {
-                        where: { userId, is_default: true },
-                        transaction: t
-                    }
-                );
-            }
-
-            await address.update({
-                title,
-                address_text,
-                city,
-                country,
-                district,
-                postal_code,
-                is_default
-            }, { transaction: t });
-
-            await t.commit();
-            return res.status(200).json({
-                success: true,
-                message: "Adres başarıyla güncellendi"
-            });
-        } catch (error) {
-            await t.rollback();
-            console.error(`updateAddress Error ===> ${error}`);
             next(error);
         }
     },
     // Kullanıcının adreslerini sil
     async deleteAddress(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
             const userId = req.user.id;
             const addressId = req.params.id;
 
-            const address = await db.Address.findOne({
-                where: { id: addressId, userId },
-                transaction: t
-            });
-
-            if (!address) {
-                await t.rollback();
-                return res.status(404).json({
-                    success: false,
-                    message: "Adres bulunamadı"
-                });
-            }
-
-            await address.destroy({ transaction: t });
-
-            const usersAdress = await db.Address.findAll({
-                where: { userId },
-                transaction: t
-            });
-
-            if (usersAdress.length > 0) {
-                usersAdress[0].is_default = true;
-                await usersAdress[0].save({ transaction: t });
-            }
-
-            await t.commit();
+            // Bütün ağır işi ve transaction'ı servise devrediyoruz
+            await addressService.deleteAddress(userId, addressId);
 
             return res.status(200).json({
                 success: true,
                 message: "Adres başarıyla silindi"
             });
+
         } catch (error) {
-            await t.rollback();
-            console.error(`deleteAddress Error ===> ${error}`);
+            console.error(`deleteAddress Controller Error ===> ${error}`);
+
+            if (error.message === "Adres bulunamadı") {
+                return res.status(404).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
             next(error);
         }
     },
@@ -235,41 +160,28 @@ module.exports = {
     },
     // Kullanıcının varsayılan adresini güncelle
     async updateDefaultAddress(req, res, next) {
-        const t = await db.sequelize.transaction();
         try {
             const userId = req.user.id;
             const addressId = req.params.id;
 
-            const address = await db.Address.findOne({
-                where: { id: addressId, userId },
-                transaction: t
-            });
-
-            if (!address) {
-                await t.rollback();
-                return res.status(404).json({
-                    success: false,
-                    message: "Adres bulunamadı"
-                });
-            }
-
-            // Tüm adreslerin is_default alanını false yap
-            await db.Address.update(
-                { is_default: false },
-                { where: { userId }, transaction: t }
-            );
-
-            // Seçilen adresi varsayılan yap
-            await address.update({ is_default: true }, { transaction: t });
-            await t.commit();
+            // Ağır işi ve transaction'ı servise devrediyoruz
+            const updatedAddress = await addressService.updateDefaultAddress(userId, addressId);
 
             return res.status(200).json({
                 success: true,
-                message: "Varsayılan adres başarıyla güncellendi"
+                message: "Varsayılan adres başarıyla güncellendi",
+                data: updatedAddress
             });
         } catch (error) {
-            await t.rollback();
             console.error(`updateDefaultAddress Error ===> ${error}`);
+
+            if (error.message === "Adres bulunamadı") {
+                return res.status(404).json({
+                    success: false,
+                    message: error.message
+                });
+            }
+
             next(error);
         }
     }

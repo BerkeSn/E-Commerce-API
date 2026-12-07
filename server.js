@@ -17,6 +17,11 @@ const wishListRouter = require('./router/wishListRouter');
 const addressRouter = require('./router/addressRouter');
 const commentRouter = require('./router/commentRouter');
 const basketRouter = require('./router/basketRouter');
+const orderRouter = require('./router/orderRouter');
+const paymentRouter = require('./router/paymentRouter');
+const returnRouter = require('./router/returnRouter');
+
+
 
 
 // Middleware Tanımlamaları
@@ -31,7 +36,7 @@ app.use(cors());
 
 
 //Router
-app.use(rateLimit)
+app.use(rateLimit);
 app.use('/api/user', userRouter);
 app.use('/api/product', productRouter);
 app.use('/api/productType', productTypeRouter);
@@ -40,6 +45,9 @@ app.use('/api/wishList', wishListRouter);
 app.use('/api/address', addressRouter);
 app.use('/api/comment', commentRouter);
 app.use('/api/basket', basketRouter);
+app.use('/api/order', orderRouter);
+app.use('/api/payment', paymentRouter);
+app.use('/api/return', returnRouter);
 
 
 
