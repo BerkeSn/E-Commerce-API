@@ -5,7 +5,7 @@ const cookieParser = require('cookie-parser');
 const express = require('express');
 const db = require('./models');
 const app = express();
-const PORT = process.env.PORT || 3000;
+
 
 
 // Router Tanımlamaları
@@ -20,8 +20,6 @@ const basketRouter = require('./router/basketRouter');
 const orderRouter = require('./router/orderRouter');
 const paymentRouter = require('./router/paymentRouter');
 const returnRouter = require('./router/returnRouter');
-
-
 
 
 // Middleware Tanımlamaları
@@ -62,8 +60,8 @@ async function connect() {
         await db.sequelize.sync({ alter: true });
         console.log("Database sync");
 
-        app.listen(PORT, () => {
-            console.log(`Server running on ==> ${PORT}`)
+        app.listen(process.env.PORT, () => {
+            console.log(`Server running on ==> ${process.env.PORT}`)
         });
     } catch (error) {
         console.log(`Connection Error ====> ${error}`);

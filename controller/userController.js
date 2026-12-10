@@ -3,6 +3,8 @@ const bcrypt = require('bcrypt');
 const { Op } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const cookie = require('cookie-parser');
+const crypto = require('crypto');
+const mailService = require('../service/mailService');
 
 module.exports = {
 
@@ -219,6 +221,86 @@ module.exports = {
 
         } catch (error) {
             console.error(`getUserByRole error ==> ${error}`);
+            next(error);
+        }
+    },
+    async resetPassword(req, res, next) {
+        try {
+            const { email } = req.body;
+            if (!email) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Email adresi girilmedi"
+                });
+            }
+
+            const isReset = await mailService.sendResetPasswordEmail(email);
+            if (!isReset) {
+                return res.status(200).json({
+                    success: false,
+                    message: "Girdiğiniz mail adresine şifre sıfırlama bilgileri gönderildi."
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: "Şifre başarıyla sıfırlandı. Yeni şifre email adresinize gönderildi."
+            });
+        } catch (error) {
+            console.error(`resetPassword error ==> ${error}`);
+            next(error);
+        }
+    },
+    async changePassword(req, res, next) {
+        try {
+            const {
+                email,
+                oldPassword,
+                confirmPassword,
+                newPassword
+            } = req.body;
+
+            if (!email || !oldPassword || !confirmPassword || !newPassword) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Tüm alanlar doldurulmalıdır"
+                });
+            }
+
+            if (newPassword !== confirmPassword) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Yeni şifre ve onay şifresi eşleşmiyor"
+                });
+            }
+
+            const user = await db.User.findOne({ where: { email } });
+            if (!user) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Kullanıcı bulunamadı"
+                });
+            }
+
+            const isMatch = await bcrypt.compare(oldPassword, user.password);
+            if (!isMatch) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Eski şifre yanlış"
+                });
+            }
+
+            const hashedPassword = await bcrypt.hash(newPassword, 10);
+            user.password = hashedPassword;
+            await user.save();
+
+            return res.status(200).json({
+                success: true,
+                message: "Şifre başarıyla değiştirildi"
+            });
+
+        } catch (error) {
+            console.error(`changePassword error ==> ${error}`);
             next(error);
         }
     }

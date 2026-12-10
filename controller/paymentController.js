@@ -2,9 +2,12 @@ const paymentService = require('../service/paymentService');
 const db = require('../models');
 
 module.exports = {
-    // Ödeme işlemini yapar
+    // Ödeme işlemini yapar 
     async makePayment(req, res, next) {
         try {
+
+            // Order'ı body'den almamalıyız onu düzelteceğim.
+
             const userId = req.user.id;
             const { orderId, cardNumber, cardHolder, expiryDate, cvv } = req.body;
 
@@ -14,6 +17,22 @@ module.exports = {
                     message: "Tüm ödeme ve kart bilgilerini eksiksiz doldurunuz"
                 });
             }
+
+            if (cvv.length !== 3) {
+                return res.status(400).json({
+                    success: false,
+                    message: "CVV 3 haneli olmalıdır"
+                });
+            }
+
+            if (cardNumber.length !== 16) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Kart numarası 16 haneli olmalıdır"
+                });
+            }
+
+            // Geçerlilik tarihi kontrolü
 
             const payment = await paymentService.processPayment(userId, orderId, {
                 cardNumber,
@@ -184,6 +203,5 @@ module.exports = {
             next(error);
         }
     }
-
 
 };
